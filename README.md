@@ -4,7 +4,7 @@
 
 A single-player menu for **GTA VI build 1.0.2.1** on Windows. Press **F5** or **LB + D-pad Right** in-game to open it.
 
-**There’s a lot more coming to Floyy Trainer!** We don’t want to rush it, so we’re taking the time to test each new feature in-game and get it right before we put it in your hands.
+We've got a lot more planned for Floyy Trainer. We're taking our time testing each feature in-game so we don't rush updates out.
 
 | Menu | What you can do |
 | --- | --- |
