@@ -23,9 +23,12 @@ local CLEAR_CRIME_CALLS = {
     "LAW::_ABSOLVE_PED_FROM_WITNESSES",
 }
 
--- The game's wanted cap can differ from the five stars shown in the menu.
+-- Never Wanted owns the saved wanted cap, so it is always restored.
+-- The game's cap can differ from the five stars shown in the menu.
+local police = { on = false }
 local saved_cap
-local function set_never_wanted(ped, on)
+function police.set(ped, on)
+    police.on = on
     local call = vise.native.call
     if on and saved_cap == nil then
         local ok, cap = pcall(call, "PLAYER::GET_MAX_WANTED_LEVEL", "->i32")
@@ -45,9 +48,28 @@ local function set_never_wanted(ped, on)
     end
 end
 
+-- Keeps Never Wanted applied. Returns the wanted level, or nil if it can't be read.
+function police.tick(ped)
+    if police.on then police.set(ped, true) end
+    local ok, level = H.get_wanted_level(ped)
+    if not ok then return nil end
+    if police.on and level > 0 then
+        H.clear_wanted_level(ped)
+        level = 0
+    end
+    return level
+end
+
+-- The wanted cap persists after the script unloads.
+function police.restore()
+    if saved_cap == nil and not police.on then return end
+    local ped = vise.native.available() and H.player_ped()
+    if ped then police.set(ped, false) end
+end
+
 local never_wanted = { label = "Never Wanted", kind = "toggle", value = false,
     desc = "Keep your wanted level at zero.",
-    apply = function(row, ped) set_never_wanted(ped, row.value) end }
+    apply = function(row, ped) police.set(ped, row.value) end }
 local wanted = { label = "Wanted Level", kind = "slider", value = 0, max = 5,
     desc = "Press Left or Right to set 0 to 5 stars.",
     apply = function(row, ped) H.set_wanted_level(ped, row.value) end }
@@ -57,8 +79,11 @@ local heal = { label = "Heal", kind = "action", desc = "Restore full health.",
         if ok and type(max) == "number" then H.set_entity_health(ped, max) end
     end }
 
+-- Every teleport goes through travel, so a trip always unfreezes, clears focus and releases its vehicle.
 -- Stream distant terrain before moving. An estimated height can cause a lethal fall.
-local landing
+local travel = {}
+local trip -- the trip in progress, or nil
+
 -- Parked vehicles can disappear when streaming focus leaves their spawn area.
 local function keep_vehicle(vehicle)
     if not vehicle then return false end
@@ -78,67 +103,79 @@ local function release_vehicle(vehicle)
 end
 
 -- ground is the landing height, or nil to cancel the trip.
-local function finish_landing(ground)
-    local trip = landing
+local function finish(ground)
+    local t = trip
     -- Clear the trip first so an error can't leave it running.
-    landing = nil
-    if ground and not pcall(H.teleport_entity, trip.entity, trip.x, trip.y, ground + 1) then ground = nil end
+    trip = nil
+    if ground and not pcall(H.teleport_entity, t.entity, t.x, t.y, ground + 1) then ground = nil end
     if not ground then vise.log("teleport: trip cancelled") end
     pcall(vise.native.call, "STREAMING::CLEAR_FOCUS", "->")
-    pcall(vise.native.call, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", trip.entity, false)
-    if trip.release then release_vehicle(trip.entity) end
+    pcall(vise.native.call, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", t.entity, false)
+    if t.release then release_vehicle(t.entity) end
 end
 
-local function update_landing()
-    landing.ticks += 1
-    if landing.ticks % 5 ~= 0 then return end
-    local ped = H.player_ped()
-    if not ped or (H.current_vehicle(ped) or ped) ~= landing.entity then
-        return finish_landing(nil)
-    end
-    local z, exact = Nav.resolve_ground_z(landing.x, landing.y, landing.hint, landing.hint)
-    if exact then finish_landing(z)
-    -- Time the wait in seconds so it doesn't depend on frame rate.
-    elseif os.clock() - landing.started >= 3 then finish_landing(landing.fallback) end
+function travel.busy() return trip ~= nil end
+
+-- Teleport the player, or their vehicle, to an exact spot. Ignored during a trip.
+function travel.to(ped, x, y, z)
+    if not trip then H.teleport_entity(H.current_vehicle(ped) or ped, x, y, z) end
 end
 
--- Freeze the player and stream the destination until its ground loads.
+-- Land on the ground at x, y. hint guides the ground search.
+-- If the ground isn't loaded, freeze the player and stream it in for up to 3 s.
 -- fallback is the height to use if it never loads. nil cancels the trip instead.
-local function start_trip(ped, x, y, hint, fallback)
+function travel.to_ground(ped, x, y, hint, fallback)
+    if trip then return end
+    local gz, exact = Nav.resolve_ground_z(x, y, hint, hint)
+    if exact then return travel.to(ped, x, y, gz + 1) end
     local vehicle = H.current_vehicle(ped)
     local entity = vehicle or ped
     if H.is_player_switch_in_progress() or H.is_load_scene_active() then return end
     if not pcall(vise.native.call, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", entity, true) then return end
-    landing = { entity = entity, x = x, y = y, hint = hint, fallback = fallback,
+    trip = { entity = entity, x = x, y = y, hint = hint, fallback = fallback,
         started = os.clock(), ticks = 0, release = keep_vehicle(vehicle) }
     if not pcall(vise.native.call, "STREAMING::SET_FOCUS_POS_AND_VEL", "v3,v3->", x, y, hint + 15, 0, 0, 0) then
-        finish_landing(fallback)
+        finish(fallback)
     end
 end
 
-local function move_to(ped, x, y, z)
-    if not landing then H.teleport_entity(H.current_vehicle(ped) or ped, x, y, z) end
+-- Call every tick.
+function travel.tick()
+    if not trip then return end
+    trip.ticks += 1
+    if trip.ticks % 5 ~= 0 then return end
+    local ped = H.player_ped()
+    if not ped or (H.current_vehicle(ped) or ped) ~= trip.entity then
+        return finish(nil)
+    end
+    local z, exact = Nav.resolve_ground_z(trip.x, trip.y, trip.hint, trip.hint)
+    if exact then finish(z)
+    -- Time the wait in seconds so it doesn't depend on frame rate.
+    elseif os.clock() - trip.started >= 3 then finish(trip.fallback) end
 end
+
+function travel.cancel()
+    if trip then finish(nil) end
+end
+
 local saved
 local to_waypoint = { label = "To Waypoint", kind = "action",
     desc = "Jump to your map waypoint.",
     apply = function(_, ped)
-        if landing then return end
+        if travel.busy() then return end
         local ok, x, y = H.get_waypoint_coords()
         if not ok then vise.log("teleport: no waypoint set") return end
-        local gz, exact = Nav.resolve_ground_z(x, y, 0, 0)
-        if exact then return move_to(ped, x, y, gz + 1) end
-        start_trip(ped, x, y, 0, nil)
+        travel.to_ground(ped, x, y, 0, nil)
     end }
 local save_pos = { label = "Save Position", kind = "action", desc = "Save this spot until the trainer reloads.",
     apply = function(_, ped)
-        if landing then return end
+        if travel.busy() then return end
         local ok, x, y, z = H.entity_coords(H.current_vehicle(ped) or ped)
         if ok then saved = { x, y, z } end
     end }
 local to_saved = { label = "Go to Saved", kind = "action", desc = "Return to your saved spot.",
     apply = function(_, ped)
-        if saved then move_to(ped, saved[1], saved[2], saved[3]) end
+        if saved then travel.to(ped, saved[1], saved[2], saved[3]) end
     end }
 
 -- Generated destinations { name, x, y, z }. Keep the surveyed heights for unloaded terrain.
@@ -211,13 +248,10 @@ local DISTRICTS = {
     { "Wild Hog Point", -7613.8, 3026.6, 2.9 },
     { "Zephyr Islands", -6935.0, 6061.0, 1.7 },
 }
+-- Use the surveyed height if distant terrain doesn't load in time.
 local function to_district(row, ped)
-    if landing then return end
     local _, x, y, z = table.unpack(row.spot)
-    local gz, exact = Nav.resolve_ground_z(x, y, z, z)
-    if exact then return move_to(ped, x, y, gz + 1) end
-    -- Wait for distant terrain. Use the surveyed height if it doesn't load in time.
-    start_trip(ped, x, y, z, z)
+    travel.to_ground(ped, x, y, z, z)
 end
 local district_rows = {}
 for _, d in ipairs(DISTRICTS) do
@@ -522,12 +556,11 @@ end)
 
 -- UI callbacks queue actions because VISE runs game calls on the script tick.
 local function game_tick()
-    if landing then update_landing() end
+    travel.tick()
     local open = UI.is_open(menu)
-    if not (open or pending or never_wanted.value) then return end
+    if not (open or pending or police.on) then return end
     local ped = H.player_ped()
     if not ped then return end
-    local reapply = never_wanted.value and not never_wanted.queued
     if pending then
         pending = false
         for _, cat in ipairs(categories) do
@@ -539,15 +572,8 @@ local function game_tick()
             end
         end
     end
-    -- A queued toggle already applied the setting this tick.
-    if reapply then set_never_wanted(ped, true) end
-    local ok, level = H.get_wanted_level(ped)
-    if not ok then return end
-    if never_wanted.value and level > 0 then
-        H.clear_wanted_level(ped)
-        level = 0
-    end
-    if open then wanted.value = math.min(level, wanted.max) end
+    local level = police.tick(ped)
+    if level and open then wanted.value = math.min(level, wanted.max) end
 end
 
 UI.open_with(menu, { key = "F5", pad = { "LB", "DPAD_RIGHT" } })
@@ -556,10 +582,8 @@ vise.on_tick(function(...)
     game_tick()
 end)
 vise.on_unload(function()
-    if landing then finish_landing(nil) end
-    -- The wanted cap persists after the script unloads.
-    local ped = (saved_cap ~= nil or never_wanted.value) and vise.native.available() and H.player_ped()
-    if ped then set_never_wanted(ped, false) end
+    travel.cancel()
+    police.restore()
     vise.log("floyy_trainer unloaded")
 end)
 vise.log("floyy_trainer loaded")
