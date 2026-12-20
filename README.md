@@ -1,65 +1,81 @@
 # Floyy Trainer
 
-**[Download Floyy Trainer v0.1.0-beta.1 for Windows](https://github.com/FloyyMP/floyy-trainer/releases/download/v0.1.0-beta.1/Floyy-Trainer-v0.1.0-beta.1.zip)** · [Release notes](https://github.com/FloyyMP/floyy-trainer/releases/tag/v0.1.0-beta.1)
+[Download v0.1.0-beta.1 for Windows](https://github.com/FloyyMP/floyy-trainer/releases/download/v0.1.0-beta.1/Floyy-Trainer-v0.1.0-beta.1.zip) · [Release notes](https://github.com/FloyyMP/floyy-trainer/releases/tag/v0.1.0-beta.1)
 
-A single-player menu for **GTA VI build 1.0.2.1** on Windows. Press **F5** or **LB + D-pad Right** in-game to open it.
-
-We've got a lot more planned for Floyy Trainer. We're taking our time testing each feature in-game so we don't rush updates out.
+Floyy Trainer adds a single-player menu to **GTA VI build 1.0.2.1** on Windows. You'll need VODKA with VISE. Press **F5** to open the menu.
 
 | Menu | What you can do |
 | --- | --- |
-| Player | Heal, set your wanted level from 0 to 5 stars, or turn on Never Wanted to keep it at zero. |
-| Teleport | Jump to your map waypoint or save one position and return to it. Your vehicle comes with you. |
-| Locations | Jump directly to one of 67 destinations, from Abismo Key to the Zephyr Islands. |
+| Player | Restore full health, set 0 to 5 stars or keep your wanted level at zero with Never Wanted. |
+| Teleport | Jump to your waypoint or save a spot and return to it. Your vehicle comes with you. |
+| Locations | Pick one of 67 destinations, including Downtown, Grayson and Abismo Key. |
+
+We've got a lot more planned for Floyy Trainer. We're taking our time so we can test each addition in-game before you try it.
 
 ## Install or update
 
-You need VODKA with VISE installed. Check that your VODKA folder contains `plugins\vise-luau.asi` and the `ui_kit`, `vise_helpers` and `world_nav` Luau files in `scripts\lib`.
+Make a separate manual save first. The game can autosave while you use the trainer.
 
 1. Close the game and extract the ZIP.
-2. Open the folder containing this README. Right-click an empty space and choose **Open in Terminal**.
-3. In PowerShell, run the command below.
+2. In the folder with this README, right-click an empty space and choose **Open in Terminal**.
+3. Run this command in PowerShell.
 
 ```powershell
 .\scripts\install.ps1
 ```
 
-The installer replaces matching files in `%LOCALAPPDATA%\VODKA\scripts`. It copies the trainer and, when available, your Windows Bahnschrift font as `floyy_bahnschrift.ttf`. For a custom VODKA folder, use `.\scripts\install.ps1 -Vodka 'D:\VODKA'` with your own path.
+The installer replaces matching files in `%LOCALAPPDATA%\VODKA\scripts`. It installs `floyy_trainer.luau`. If Windows has Bahnschrift, the installer also copies the font as `floyy_bahnschrift.ttf`.
 
-**Manual install** — If PowerShell blocks the script, copy `src\floyy_trainer.luau` into VODKA's `scripts` folder. The menu works with the built-in font.
+If you installed VODKA elsewhere, replace `D:\VODKA` with your folder.
 
-Launch the game through `vodka-launcher.exe` and open the menu in single-player.
+```powershell
+.\scripts\install.ps1 -Vodka 'D:\VODKA'
+```
 
-Make a separate manual save before trying the trainer. The game can autosave during play.
+If PowerShell blocks the installer, copy `src\floyy_trainer.luau` into VODKA's `scripts` folder. The menu can use VISE's built-in font.
+
+Start the game with `vodka-launcher.exe` and load a single-player save.
 
 ## Controls
 
 | Action | Keyboard | Xbox controller |
 | --- | --- | --- |
 | Open or close | F5 | LB + D-pad Right |
-| Move | Up / Down | D-pad Up / Down |
+| Move through the menu | Up / Down | D-pad Up / Down |
 | Select or toggle | Enter | A |
-| Adjust wanted level | Left / Right | D-pad Left / Right |
-| Go back or close at the main menu | Backspace | B |
+| Change wanted level | Left / Right | D-pad Left / Right |
+| Go back or close the main menu | Backspace | B |
+
+We tested the keyboard in-game and simulated controller input. We haven't tested a physical controller yet.
 
 ## Tips and troubleshooting
 
-- **Wanted level stays at zero** — Turn off Never Wanted before setting stars manually. Turning it off won't restore your previous heat or crime record.
-- **To Waypoint** — Mark open ground with space for your vehicle. Distant trips may pause briefly while the terrain loads. If the trainer cannot find ground, it cancels the trip. Try a nearby road.
-- **Go to Saved** — Use Save Position first. Saving again replaces the spot. Reloading the script or restarting the game clears it.
-- **Menu won't open** — Check `vise.log` in your VODKA folder for `floyy_trainer loaded` from the latest launch. Search for `floyy_trainer` and check nearby errors if it failed to load.
-- **Backspace opens an overlay** — Change the overlay's shortcut or use B on a controller.
+### The menu won't open
+
+Check your VODKA folder for `plugins\vise-luau.asi`. You also need `ui_kit.luau`, `vise_helpers.luau` and `world_nav.luau` in `scripts\lib`.
+
+Open `vise.log` in the VODKA folder. Look for `floyy_trainer loaded` in the latest session and check nearby lines for errors. If Backspace opens another overlay, change that overlay's shortcut or use B.
+
+### My wanted level stays at zero
+
+Turn off Never Wanted before changing stars. Switching it off won't bring back your previous heat or crime record.
+
+### Teleport doesn't move me
+
+Mark a road with room for your vehicle, then select **To Waypoint**. The trainer waits for distant terrain to load. If it can't find the ground, it cancels the trip. Try another spot nearby.
+
+Use **Save Position** before **Go to Saved**. Saving again replaces the previous spot. Restarting the game or reloading the trainer clears it.
 
 ## Uninstall
 
-Close the game. From the extracted folder, run the following command with the same `-Vodka` path if you used one.
+Close the game and run this command from the extracted folder. If you used `-Vodka` to install, add the same path here.
 
 ```powershell
 .\scripts\install.ps1 -Remove
 ```
 
-For manual removal, delete only `floyy_trainer.luau` and `floyy_bahnschrift.ttf` (if present) from VODKA's `scripts` folder.
+To uninstall by hand, delete `floyy_trainer.luau` from VODKA's `scripts` folder. If you see `floyy_bahnschrift.ttf` there, delete that file too.
 
 ## License
 
-Floyy Trainer is available under the [MIT License](LICENSE). This independent project is unaffiliated with Rockstar Games, Take-Two or VODKA. The download includes no game files, VODKA components or fonts.
+[MIT License](LICENSE). We have no affiliation with Rockstar Games, Take-Two or VODKA. The ZIP contains no game files, VODKA components or fonts.

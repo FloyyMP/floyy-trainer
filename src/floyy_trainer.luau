@@ -46,12 +46,12 @@ local function set_never_wanted(ped, on)
 end
 
 local never_wanted = { label = "Never Wanted", kind = "toggle", value = false,
-    desc = "Keeps your wanted level at zero while it is on.",
+    desc = "Keep your wanted level at zero.",
     apply = function(row, ped) set_never_wanted(ped, row.value) end }
 local wanted = { label = "Wanted Level", kind = "slider", value = 0, max = 5,
-    desc = "Set your wanted level from 0 to 5 stars with Left and Right.",
+    desc = "Press Left or Right to set 0 to 5 stars.",
     apply = function(row, ped) H.set_wanted_level(ped, row.value) end }
-local heal = { label = "Heal", kind = "action", desc = "Refill your health to full.",
+local heal = { label = "Heal", kind = "action", desc = "Restore full health.",
     apply = function(_, ped)
         local ok, max = pcall(vise.native.call, "ENTITY::GET_ENTITY_MAX_HEALTH", "h,b->i32", ped, false)
         if ok and type(max) == "number" then H.set_entity_health(ped, max) end
@@ -101,7 +101,7 @@ local function move_to(ped, x, y, z)
 end
 local saved
 local to_waypoint = { label = "To Waypoint", kind = "action",
-    desc = "Teleport to the waypoint you set on the map.",
+    desc = "Jump to your map waypoint.",
     apply = function(_, ped)
         if landing then return end
         local ok, x, y = H.get_waypoint_coords()
@@ -117,13 +117,13 @@ local to_waypoint = { label = "To Waypoint", kind = "action",
             finish_landing(nil)
         end
     end }
-local save_pos = { label = "Save Position", kind = "action", desc = "Save one spot until the trainer reloads.",
+local save_pos = { label = "Save Position", kind = "action", desc = "Save this spot until the trainer reloads.",
     apply = function(_, ped)
         if landing then return end
         local ok, x, y, z = H.entity_coords(H.current_vehicle(ped) or ped)
         if ok then saved = { x, y, z } end
     end }
-local to_saved = { label = "Go to Saved", kind = "action", desc = "Teleport back to the spot you saved.",
+local to_saved = { label = "Go to Saved", kind = "action", desc = "Return to your saved spot.",
     apply = function(_, ped)
         if saved then move_to(ped, saved[1], saved[2], saved[3]) end
     end }
@@ -212,8 +212,8 @@ for _, d in ipairs(DISTRICTS) do
 end
 
 local categories = {
-    { label = "Player", desc = "Wanted level and health.", rows = { never_wanted, wanted, heal } },
-    { label = "Teleport", desc = "Waypoint and saved spot.", rows = { to_waypoint, save_pos, to_saved } },
+    { label = "Player", desc = "Change your wanted level or heal.", rows = { never_wanted, wanted, heal } },
+    { label = "Teleport", desc = "Jump to a waypoint or save this spot.", rows = { to_waypoint, save_pos, to_saved } },
     { label = "Locations", desc = "Choose a district, town or island.", rows = district_rows },
 }
 
@@ -224,10 +224,10 @@ local first = 1 -- first visible row of the current list
 local pending = false -- a row is queued for the next tick
 local menu = {}
 
--- Drawing state for the current frame: u = pixels per design unit, alpha = fade-in.
+-- u scales the layout. alpha controls the fade when the menu opens.
 local u, alpha = 1, 1
 
--- Bahnschrift is copied from Windows by install.ps1. VISE loads fonts only from its scripts folder.
+-- VISE only loads fonts from scripts, so install.ps1 copies Bahnschrift there.
 local FONT_FILE = "floyy_bahnschrift.ttf"
 local SIZES = { body = 17, small = 15, tiny = 13 }
 local fonts, font_scale = {}, 0
@@ -250,7 +250,7 @@ end
 local function measure(text, font)
     local id = fonts[font or "body"] or 0
     local w, h = hud.measure_text(text, id)
-    -- A font that failed to load measures 0 wide; fall back so text never vanishes.
+    -- A missing font can return zero width even if VISE assigned it an ID.
     if w == 0 and text ~= "" and id ~= 0 then return 0, hud.measure_text(text, 0) end
     return id, w, h
 end
@@ -276,7 +276,7 @@ local function sunset_line(x, y, w, h)
     end
 end
 
--- Wrapping measures every word, so remember the result per text, width and font.
+-- Cache line breaks to avoid measuring every word each frame.
 local wrapped = {}
 local function wrap(text, width, font)
     local key = text .. "|" .. width .. "|" .. tostring(fonts[font])
@@ -296,7 +296,7 @@ local function wrap(text, width, font)
     return lines
 end
 
--- Slanted lettering, in local coordinates so it needs no font files.
+-- Draw the FLOYY logo without a font.
 local strokes = {
     {0,22, 0,0, 16,0}, {0,10, 12,10},
     {23,0, 23,22, 38,22},
@@ -308,7 +308,7 @@ local strokes = {
 local BANNER = 74
 local function banner(x, y, width)
     local h = BANNER * u
-    -- Sky darkens upward: rounded top band, then square bands down to the horizon.
+    -- Round only the top corners of the sky.
     box(x, y, width, h, {0.07, 0.05, 0.17, 1}, 8 * u)
     for i = 0, 5 do
         local t = i / 5
@@ -316,7 +316,7 @@ local function banner(x, y, width)
             {0.07 + 0.15 * t, 0.05 + 0.04 * t, 0.17 + 0.12 * t, 1})
     end
     local cx, sy = x + width - 54 * u, y + h - 2 * u
-    -- A half sun on the horizon, amber at the top to coral below, sliced near the water.
+    -- Skip alternate bands near the horizon.
     local band = 2 * u
     for i = -15, -1 do
         if not (i >= -7 and i % 2 == 1) then
@@ -428,7 +428,7 @@ local ROW, HEAD, FOOT = 36, 32, 32
 hud.on_hud(function()
     if not UI.is_open(menu) then return end
     local _, vh = hud.viewport_size()
-    -- Designed at 600 px tall; grows in quarter steps on bigger screens.
+    -- Scale in quarter steps above 600 px.
     u = math.clamp(math.round((vh or 600) / 600 * 4) / 4, 1, 2)
     if u ~= font_scale then load_fonts(u) end
     alpha = 1 - slide / 22
@@ -452,7 +452,7 @@ hud.on_hud(function()
     local list_h = shown * ROW * u + 12 * u
     local total = (BANNER + HEAD + FOOT) * u + list_h + desc_h
 
-    -- Soft shadow so the panel reads over bright daylight scenes.
+    -- Keep the panel visible against bright skies.
     for i = 1, 3 do
         local g = i * 4 * u
         box(x - g, y - g + 3 * u, width + g * 2, total + g * 2, {0, 0, 0, 0.09}, (8 + i * 4) * u)
@@ -496,7 +496,7 @@ hud.on_hud(function()
     end
     y += desc_h
 
-    -- Footer: rounded bottom, square top edge.
+    -- Cover the top corners to match the panel above.
     box(x, y, width, FOOT * u, deep, 8 * u)
     box(x, y, width, FOOT * u / 2, deep)
     local fy = y + FOOT * u / 2
