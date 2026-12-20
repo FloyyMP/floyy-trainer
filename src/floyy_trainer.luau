@@ -68,20 +68,25 @@ local function keep_vehicle(vehicle)
 end
 
 local function release_vehicle(vehicle)
-    pcall(vise.native.call, "ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED", "buf->", buffer.fromstring(vehicle))
+    -- The native takes a pointer to the handle, so pass the handle's raw bytes rather than its text.
+    local ok = pcall(function()
+        local ref = buffer.create(8)
+        buffer.writeu32(ref, 0, vehicle)
+        vise.native.call("ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED", "buf->", ref)
+    end)
+    if not ok then vise.log("teleport: couldn't release vehicle") end
 end
 
+-- ground is the landing height, or nil to cancel the trip.
 local function finish_landing(ground)
     local trip = landing
-    if ground then
-        H.teleport_entity(trip.entity, trip.x, trip.y, ground + 1)
-    else
-        vise.log("teleport: waypoint cancelled")
-    end
+    -- Clear the trip first so an error can't leave it running.
+    landing = nil
+    if ground and not pcall(H.teleport_entity, trip.entity, trip.x, trip.y, ground + 1) then ground = nil end
+    if not ground then vise.log("teleport: trip cancelled") end
     pcall(vise.native.call, "STREAMING::CLEAR_FOCUS", "->")
     pcall(vise.native.call, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", trip.entity, false)
     if trip.release then release_vehicle(trip.entity) end
-    landing = nil
 end
 
 local function update_landing()
@@ -91,9 +96,24 @@ local function update_landing()
     if not ped or (H.current_vehicle(ped) or ped) ~= landing.entity then
         return finish_landing(nil)
     end
-    local z, exact = Nav.resolve_ground_z(landing.x, landing.y, 0, 0)
+    local z, exact = Nav.resolve_ground_z(landing.x, landing.y, landing.hint, landing.hint)
     if exact then finish_landing(z)
-    elseif landing.ticks >= 180 then finish_landing(nil) end
+    -- Time the wait in seconds so it doesn't depend on frame rate.
+    elseif os.clock() - landing.started >= 3 then finish_landing(landing.fallback) end
+end
+
+-- Freeze the player and stream the destination until its ground loads.
+-- fallback is the height to use if it never loads. nil cancels the trip instead.
+local function start_trip(ped, x, y, hint, fallback)
+    local vehicle = H.current_vehicle(ped)
+    local entity = vehicle or ped
+    if H.is_player_switch_in_progress() or H.is_load_scene_active() then return end
+    if not pcall(vise.native.call, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", entity, true) then return end
+    landing = { entity = entity, x = x, y = y, hint = hint, fallback = fallback,
+        started = os.clock(), ticks = 0, release = keep_vehicle(vehicle) }
+    if not pcall(vise.native.call, "STREAMING::SET_FOCUS_POS_AND_VEL", "v3,v3->", x, y, hint + 15, 0, 0, 0) then
+        finish_landing(fallback)
+    end
 end
 
 local function move_to(ped, x, y, z)
@@ -108,14 +128,7 @@ local to_waypoint = { label = "To Waypoint", kind = "action",
         if not ok then vise.log("teleport: no waypoint set") return end
         local gz, exact = Nav.resolve_ground_z(x, y, 0, 0)
         if exact then return move_to(ped, x, y, gz + 1) end
-        local vehicle = H.current_vehicle(ped)
-        local entity = vehicle or ped
-        if H.is_player_switch_in_progress() or H.is_load_scene_active() then return end
-        if not pcall(vise.native.call, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", entity, true) then return end
-        landing = { entity = entity, x = x, y = y, ticks = 0, release = keep_vehicle(vehicle) }
-        if not pcall(vise.native.call, "STREAMING::SET_FOCUS_POS_AND_VEL", "v3,v3->", x, y, 15, 0, 0, 0) then
-            finish_landing(nil)
-        end
+        start_trip(ped, x, y, 0, nil)
     end }
 local save_pos = { label = "Save Position", kind = "action", desc = "Save this spot until the trainer reloads.",
     apply = function(_, ped)
@@ -199,11 +212,12 @@ local DISTRICTS = {
     { "Zephyr Islands", -6935.0, 6061.0, 1.7 },
 }
 local function to_district(row, ped)
+    if landing then return end
     local _, x, y, z = table.unpack(row.spot)
     local gz, exact = Nav.resolve_ground_z(x, y, z, z)
-    -- Distant terrain may still be loading.
-    if not exact then gz = z end
-    move_to(ped, x, y, gz + 1)
+    if exact then return move_to(ped, x, y, gz + 1) end
+    -- Wait for distant terrain. Use the surveyed height if it doesn't load in time.
+    start_trip(ped, x, y, z, z)
 end
 local district_rows = {}
 for _, d in ipairs(DISTRICTS) do
