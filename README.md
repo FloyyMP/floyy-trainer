@@ -4,6 +4,8 @@
 
 A single-player menu for **GTA VI build 1.0.2.1** on Windows. Press **F5** or **LB + D-pad Right** in-game to open it.
 
+**There’s a lot more coming to Floyy Trainer!** We don’t want to rush it, so we’re taking the time to test each new feature in-game and get it right before we put it in your hands.
+
 | Menu | What you can do |
 | --- | --- |
 | Player | Heal, set your wanted level from 0 to 5 stars, or turn on Never Wanted to keep it at zero. |
