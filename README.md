@@ -18,10 +18,10 @@ Make a separate manual save first. The game can autosave while you use the train
 
 1. Close the game and extract the ZIP.
 2. In the folder with this README, right-click an empty space and choose **Open in Terminal**.
-3. Run this command in PowerShell.
+3. Run this command in PowerShell. It runs the installer once without changing your PowerShell settings.
 
 ```powershell
-.\scripts\install.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
 The installer replaces matching files in `%LOCALAPPDATA%\VODKA\scripts`. It installs `floyy_trainer.luau`. If Windows has Bahnschrift, the installer also copies the font as `floyy_bahnschrift.ttf`.
@@ -29,7 +29,7 @@ The installer replaces matching files in `%LOCALAPPDATA%\VODKA\scripts`. It inst
 If you installed VODKA elsewhere, replace `D:\VODKA` with your folder.
 
 ```powershell
-.\scripts\install.ps1 -Vodka 'D:\VODKA'
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Vodka 'D:\VODKA'
 ```
 
 If PowerShell blocks the installer, copy `src\floyy_trainer.luau` into VODKA's `scripts` folder. The menu can use VISE's built-in font.
@@ -71,7 +71,7 @@ Use **Save Position** before **Go to Saved**. Saving again replaces the previous
 Close the game and run this command from the extracted folder. If you used `-Vodka` to install, add the same path here.
 
 ```powershell
-.\scripts\install.ps1 -Remove
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Remove
 ```
 
 To uninstall by hand, delete `floyy_trainer.luau` from VODKA's `scripts` folder. If you see `floyy_bahnschrift.ttf` there, delete that file too.
